@@ -23,10 +23,17 @@ import {
   setSessionCookie,
 } from "@/lib/auth/session";
 import {
+  chooseFrigoraDirectAccess,
   frigoraDirectLoginPath,
   isFrigoraDirectAccessRequest,
 } from "@/modules/frigora/app/direct-access";
-import { FRIGORA_DIRECT_ENTRY_PATH } from "@/modules/frigora/app/pwa/paths";
+import { listAuthorisedFrigoraVentures } from "@/modules/frigora/app/direct-access-resolve";
+import {
+  FRIGORA_DIRECT_ENTRY_PATH,
+  FRIGORA_PWA_START_PATH,
+  frigoraPathname,
+  isFrigoraDirectEntryPath,
+} from "@/modules/frigora/app/pwa/paths";
 import { listWorkspaces } from "@/modules/workspaces/service";
 
 async function onFrigoraHost() {
@@ -48,13 +55,12 @@ export type AuthActionState = {
   notice?: string;
 };
 
-async function openDesk(user: UserRecord, remember: boolean) {
+async function openDesk(user: UserRecord, remember: boolean, selectedWorkspaceId?: string) {
   const sessionId = await issueSession(user);
   await setSessionCookie(user, sessionId, { remember });
-  const workspaces = await listWorkspaces(user.id);
-  const first = workspaces[0];
-  if (first) {
-    await setActiveWorkspaceCookie(first.id);
+  const workspaceId = selectedWorkspaceId ?? (await listWorkspaces(user.id))[0]?.id;
+  if (workspaceId) {
+    await setActiveWorkspaceCookie(workspaceId);
   }
 }
 
@@ -123,6 +129,7 @@ export async function loginAction(
     return { error: "Enter a valid email and password." };
   }
 
+  let destination = safeInternalPath(formData.get("next"));
   try {
     const user = await authenticateUser(parsed.data);
     const jar = await cookies();
@@ -135,14 +142,23 @@ export async function loginAction(
       });
     }
     jar.delete(GOOGLE_LINK_COOKIE);
-    await openDesk(user, rememberFrom(formData));
+    let selectedWorkspaceId: string | undefined;
+    if (isFrigoraDirectEntryPath(frigoraPathname(destination))) {
+      // Server Action redirects render a page in the App Router. Resolve the
+      // GET handler's workspace decision here, where cookies can also be set.
+      const choice = chooseFrigoraDirectAccess(await listAuthorisedFrigoraVentures(user.id));
+      const path = choice.mode === "open" ? choice.path : FRIGORA_PWA_START_PATH;
+      destination = new URL(path, await publicAppOrigin()).href;
+      if (choice.mode === "open") selectedWorkspaceId = choice.workspaceId;
+    }
+    await openDesk(user, rememberFrom(formData), selectedWorkspaceId);
   } catch (error) {
     return {
       error: error instanceof Error ? error.message : "Could not sign in.",
     };
   }
 
-  redirect(safeInternalPath(formData.get("next")));
+  redirect(destination);
 }
 
 export async function forgotPasswordAction(
