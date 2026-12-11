@@ -8,7 +8,7 @@ import type { Role, UserId, WorkspaceId } from "@/contracts";
 import { publicAppOrigin } from "@/lib/auth/origin";
 import { getSession, setActiveWorkspaceCookie } from "@/lib/auth/session";
 import { isFrigoraDirectAccessRequest } from "@/modules/frigora/app/direct-access";
-import { FRIGORA_DIRECT_ENTRY_PATH } from "@/modules/frigora/app/pwa/paths";
+import { resolveFrigoraActionContinuation } from "@/modules/frigora/app/direct-access-resolve";
 import {
   acceptWorkspaceInvitation,
   changeWorkspaceMemberRole,
@@ -186,22 +186,25 @@ export async function acceptInvitationAction(
     return { error: "This invitation is invalid or has expired." };
   }
 
+  let destination = "/dashboard";
   try {
     const joined = await acceptWorkspaceInvitation({
       userId: session.id,
       token: token.trim(),
     });
-    await setActiveWorkspaceCookie(joined.workspaceId);
+    const headerList = await headers();
+    const continuation = isFrigoraDirectAccessRequest(
+      headerList.get("host"),
+      headerList.get("x-forwarded-host"),
+    )
+      ? await resolveFrigoraActionContinuation(session.id)
+      : undefined;
+    await setActiveWorkspaceCookie(continuation?.workspaceId ?? joined.workspaceId);
+    if (continuation) destination = continuation.destination;
   } catch (error) {
     return failure(error, "Could not accept the invitation.");
   }
 
   revalidatePath("/", "layout");
-  const headerList = await headers();
-  if (
-    isFrigoraDirectAccessRequest(headerList.get("host"), headerList.get("x-forwarded-host"))
-  ) {
-    redirect(FRIGORA_DIRECT_ENTRY_PATH);
-  }
-  redirect("/dashboard");
+  redirect(destination);
 }

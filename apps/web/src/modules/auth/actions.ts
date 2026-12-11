@@ -23,14 +23,11 @@ import {
   setSessionCookie,
 } from "@/lib/auth/session";
 import {
-  chooseFrigoraDirectAccess,
   frigoraDirectLoginPath,
   isFrigoraDirectAccessRequest,
 } from "@/modules/frigora/app/direct-access";
-import { listAuthorisedFrigoraVentures } from "@/modules/frigora/app/direct-access-resolve";
+import { resolveFrigoraActionContinuation } from "@/modules/frigora/app/direct-access-resolve";
 import {
-  FRIGORA_DIRECT_ENTRY_PATH,
-  FRIGORA_PWA_START_PATH,
   frigoraPathname,
   isFrigoraDirectEntryPath,
 } from "@/modules/frigora/app/pwa/paths";
@@ -95,10 +92,13 @@ export async function signupAction(
         name: parsed.data.name,
         token,
       });
+      const continuation = (await onFrigoraHost())
+        ? await resolveFrigoraActionContinuation(joined.user.id)
+        : undefined;
       const sessionId = await issueSession(joined.user);
       await setSessionCookie(joined.user, sessionId, { remember: true });
-      await setActiveWorkspaceCookie(joined.workspaceId);
-      if (await onFrigoraHost()) nextPath = FRIGORA_DIRECT_ENTRY_PATH;
+      await setActiveWorkspaceCookie(continuation?.workspaceId ?? joined.workspaceId);
+      if (continuation) nextPath = continuation.destination;
     } else {
       const user = await registerUser({
         email: parsed.data.email,
@@ -144,12 +144,9 @@ export async function loginAction(
     jar.delete(GOOGLE_LINK_COOKIE);
     let selectedWorkspaceId: string | undefined;
     if (isFrigoraDirectEntryPath(frigoraPathname(destination))) {
-      // Server Action redirects render a page in the App Router. Resolve the
-      // GET handler's workspace decision here, where cookies can also be set.
-      const choice = chooseFrigoraDirectAccess(await listAuthorisedFrigoraVentures(user.id));
-      const path = choice.mode === "open" ? choice.path : FRIGORA_PWA_START_PATH;
-      destination = new URL(path, await publicAppOrigin()).href;
-      if (choice.mode === "open") selectedWorkspaceId = choice.workspaceId;
+      const continuation = await resolveFrigoraActionContinuation(user.id);
+      destination = continuation.destination;
+      selectedWorkspaceId = continuation.workspaceId;
     }
     await openDesk(user, rememberFrom(formData), selectedWorkspaceId);
   } catch (error) {
