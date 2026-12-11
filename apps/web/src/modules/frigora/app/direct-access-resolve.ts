@@ -1,9 +1,12 @@
 import type { Role, UserId } from "@/contracts";
+import { publicAppOrigin } from "@/lib/auth/origin";
 import { isFrigoraVenture } from "@/modules/frigora/app/context";
 import {
   type AuthorisedFrigoraAccess,
+  chooseFrigoraDirectAccess,
   isSafeFrigoraResourceId,
 } from "@/modules/frigora/app/direct-access";
+import { FRIGORA_PWA_START_PATH } from "@/modules/frigora/app/pwa/paths";
 import { listVentures } from "@/modules/ventures/service";
 import { listWorkspaces } from "@/modules/workspaces/service";
 import { getPlatform } from "@/platform/kernel";
@@ -52,4 +55,14 @@ export async function listAuthorisedFrigoraVentures(
   });
 
   return found;
+}
+
+/** Resolve a page destination while the Server Action can still set cookies. */
+export async function resolveFrigoraActionContinuation(userId: UserId) {
+  const choice = chooseFrigoraDirectAccess(await listAuthorisedFrigoraVentures(userId));
+  const path = choice.mode === "open" ? choice.path : FRIGORA_PWA_START_PATH;
+  return {
+    destination: new URL(path, await publicAppOrigin()).href,
+    workspaceId: choice.mode === "open" ? choice.workspaceId : undefined,
+  };
 }
