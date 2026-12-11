@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { after, beforeEach, describe, it } from "node:test";
+import { SignJWT, exportJWK, generateKeyPair } from "jose";
+import { NextRequest } from "next/server";
+import { GET as startGoogle } from "../../app/auth/google/route";
+import { GET as finishGoogle } from "../../app/auth/google/callback/route";
+import { GOOGLE_LINK_COOKIE, OAUTH_COOKIE, SESSION_COOKIE } from "../../lib/auth/cookies";
+import { GOOGLE_TOKEN_URL, readGoogleLink } from "./google-oauth";
 import type { Role, UserId, WorkspaceId } from "../../contracts";
 import { getPlatform } from "../../platform/kernel";
 import { createId } from "../../platform/ids";
@@ -113,6 +119,88 @@ describe("registration policy", () => {
     assert.equal(code, "google_invitation");
     assert.equal(loginMessages.google_invitation, REGISTRATION_INVITATION_MESSAGE);
     assert.equal(googleRegistrationErrorCode(new Error("Google did not verify that email.")), null);
+  });
+
+  it("preserves the invited destination during Google password confirmation", async (t) => {
+    const settings = {
+      AUTH_URL: INITIAL_PUBLIC_ORIGIN,
+      AUTH_SECRET: "synthetic-oauth-test-secret",
+      GOOGLE_CLIENT_ID: "synthetic-google-client",
+      GOOGLE_CLIENT_SECRET: "synthetic-google-secret",
+    };
+    for (const [key, value] of Object.entries(settings)) {
+      const previous = process.env[key];
+      process.env[key] = value;
+      t.after(() => {
+        if (previous === undefined) delete process.env[key];
+        else process.env[key] = previous;
+      });
+    }
+
+    const user = await registerUser({
+      email: "existing@example.test",
+      password: "synthetic-password",
+      name: "Existing User",
+    });
+    const next = "/invite?token=synthetic-invitation";
+    const start = new URL("/auth/google", "http://127.0.0.1:3051");
+    start.searchParams.set("next", next);
+    const started = await startGoogle(new NextRequest(start));
+    const authorize = new URL(started.headers.get("location")!);
+    const callback = new URL("/auth/google/callback", INITIAL_PUBLIC_ORIGIN);
+    assert.equal(authorize.searchParams.get("redirect_uri"), callback.href);
+    const cookie = started.cookies.get(OAUTH_COOKIE);
+    assert.ok(cookie);
+
+    const { privateKey, publicKey } = await generateKeyPair("RS256");
+    const kid = "synthetic-key";
+    const subject = "synthetic-google-subject";
+    const token = await new SignJWT({
+      nonce: authorize.searchParams.get("nonce"),
+      email: user.email,
+      email_verified: true,
+    })
+      .setProtectedHeader({ alg: "RS256", kid })
+      .setIssuer("https://accounts.google.com")
+      .setAudience(settings.GOOGLE_CLIENT_ID)
+      .setSubject(subject)
+      .setExpirationTime("5m")
+      .sign(privateKey);
+    const jwk = await exportJWK(publicKey);
+    const provider = t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === GOOGLE_TOKEN_URL) {
+        assert.ok(init?.body instanceof URLSearchParams);
+        assert.equal(init.body.get("redirect_uri"), callback.origin + callback.pathname);
+        assert.equal(
+          createHash("sha256").update(init.body.get("code_verifier")!).digest("base64url"),
+          authorize.searchParams.get("code_challenge"),
+        );
+        return Response.json({ id_token: token });
+      }
+      assert.equal(String(input), "https://www.googleapis.com/oauth2/v3/certs");
+      return Response.json({ keys: [{ ...jwk, alg: "RS256", kid }] });
+    });
+
+    callback.searchParams.set("code", "synthetic-code");
+    callback.searchParams.set("state", "mismatched-state");
+    const headers = { cookie: `${OAUTH_COOKIE}=${cookie.value}` };
+    const rejected = await finishGoogle(new NextRequest(callback, { headers }));
+    assert.equal(new URL(rejected.headers.get("location")!).searchParams.get("error"), "google_failed");
+    assert.equal(provider.mock.callCount(), 0);
+
+    callback.searchParams.set("state", authorize.searchParams.get("state")!);
+    const response = await finishGoogle(new NextRequest(callback, { headers }));
+    const target = new URL(response.headers.get("location")!);
+    assert.equal(target.origin, INITIAL_PUBLIC_ORIGIN);
+    assert.equal(target.pathname, "/login");
+    assert.equal(target.searchParams.get("error"), "google_link");
+    assert.equal(target.searchParams.get("next"), next);
+    assert.equal(response.cookies.get(SESSION_COOKIE), undefined);
+    assert.equal(response.cookies.get(OAUTH_COOKIE)?.value, "");
+    const link = await readGoogleLink(response.cookies.get(GOOGLE_LINK_COOKIE)?.value ?? "");
+    assert.equal(link?.email, user.email);
+    assert.equal(link?.subject, subject);
+    assert.equal(await getPersistence().identities.findByProvider("google", subject), null);
   });
 
   it("denies password signup without an invitation and leaves no records", async () => {
