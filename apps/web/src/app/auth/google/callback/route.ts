@@ -16,9 +16,10 @@ import { listWorkspaces } from "@/modules/workspaces/service";
 
 export const runtime = "nodejs";
 
-function loginRedirect(origin: string, code: string) {
+function loginRedirect(origin: string, code: string, next?: string) {
   const target = new URL("/login", origin);
   target.searchParams.set("error", code);
+  if (next !== undefined) target.searchParams.set("next", safeInternalPath(next));
   return NextResponse.redirect(target);
 }
 
@@ -61,7 +62,7 @@ export async function GET(request: NextRequest) {
     });
 
     if (result.status === "link-after-password") {
-      const response = loginRedirect(origin, "google_link");
+      const response = loginRedirect(origin, "google_link", oauth.next);
       response.cookies.delete(OAUTH_COOKIE);
       response.cookies.set(
         GOOGLE_LINK_COOKIE,
