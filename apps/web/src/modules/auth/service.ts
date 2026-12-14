@@ -24,6 +24,7 @@ import {
   isPasswordResetLive,
   passwordResetExpiry,
 } from "@/modules/auth/password-reset";
+import { safeContinuationPath } from "@/lib/auth/next-path";
 
 export type UserRecord = {
   id: UserId;
@@ -164,7 +165,11 @@ export async function registerInvitedUser(input: {
   return { user: { id, email, name }, workspaceId: joined.workspaceId };
 }
 
-export async function requestPasswordReset(input: { email: string; origin: string }) {
+export async function requestPasswordReset(input: {
+  email: string;
+  origin: string;
+  next?: string | null;
+}) {
   await ensureSchema();
   const store = getPersistence();
   const email = normalizeEmail(input.email);
@@ -187,11 +192,16 @@ export async function requestPasswordReset(input: { email: string; origin: strin
     createdAt,
   });
 
-  const resetUrl = `${input.origin.replace(/\/$/, "")}/reset-password?token=${encodeURIComponent(token)}`;
+  const resetUrl = new URL("/reset-password", `${input.origin.replace(/\/$/, "")}/`);
+  resetUrl.searchParams.set("token", token);
+  const continued = safeContinuationPath(input.next);
+  if (continued) {
+    resetUrl.searchParams.set("next", continued);
+  }
   await sendAuthMail({
     to: user.email,
     subject: "Reset your VentureOS password",
-    text: `Use this link within one hour to choose a new password:\n\n${resetUrl}\n`,
+    text: `Use this link within one hour to choose a new password:\n\n${resetUrl.toString()}\n`,
   });
 }
 

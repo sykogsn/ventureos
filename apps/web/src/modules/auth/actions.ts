@@ -15,7 +15,7 @@ import {
 } from "@/modules/auth/service";
 import { GOOGLE_LINK_COOKIE } from "@/lib/auth/cookies";
 import { publicAppOrigin } from "@/lib/auth/origin";
-import { safeInternalPath } from "@/lib/auth/next-path";
+import { safeContinuationPath, safeInternalPath, withSafeContinuation } from "@/lib/auth/next-path";
 import { readGoogleLink } from "@/modules/auth/google-oauth";
 import {
   clearSessionCookie,
@@ -170,17 +170,20 @@ export async function forgotPasswordAction(
     return { error: "Enter a valid email." };
   }
 
+  const continued = safeContinuationPath(formData.get("next"));
+
   try {
     await requestPasswordReset({
       email: parsed.data.email,
       origin: await publicAppOrigin(),
+      next: continued,
     });
   } catch (error) {
     console.error("[auth] password reset request failed", error);
     return { error: "Could not send a reset email. Try again." };
   }
 
-  redirect("/forgot-password/sent");
+  redirect(withSafeContinuation("/forgot-password/sent", continued));
 }
 
 export async function resetPasswordAction(
@@ -207,6 +210,8 @@ export async function resetPasswordAction(
     return { error: "Passwords do not match." };
   }
 
+  const continued = safeContinuationPath(formData.get("next"));
+
   try {
     await resetPasswordWithToken({
       token: parsed.data.token,
@@ -216,6 +221,10 @@ export async function resetPasswordAction(
     return {
       error: error instanceof Error ? error.message : "Could not reset the password.",
     };
+  }
+
+  if (continued) {
+    redirect(withSafeContinuation("/login?reset=1", continued));
   }
 
   redirect((await onFrigoraHost()) ? `${frigoraDirectLoginPath()}&reset=1` : "/login?reset=1");

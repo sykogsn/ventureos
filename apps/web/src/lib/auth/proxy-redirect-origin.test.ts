@@ -57,6 +57,9 @@ describe("Frigora proxy public redirect origin", () => {
     assert.match(source, /resolveProxyRedirectOrigin\(/);
     assert.match(source, /new URL\("\/login", redirectBase\(request\)\)/);
     assert.match(source, /new URL\(FRIGORA_DIRECT_ENTRY_PATH, redirectBase\(request\)\)/);
+    assert.match(source, /safeContinuationPath/);
+    assert.match(source, /searchParams\.get\("next"\)/);
+    assert.match(source, /new URL\(continued, redirectBase\(request\)\)/);
     assert.match(source, /new URL\(frigoraLogin \?\? "\/dashboard", redirectBase\(request\)\)/);
     assert.doesNotMatch(source, /new URL\([^\n]+request\.url\)/);
   });
