@@ -95,7 +95,7 @@ function invitationFailure(
   if (status === "email-taken") {
     return new WorkspaceAccessError(
       "email-taken",
-      "An account with that email already exists.",
+      "An account with that email already exists. Sign in with that email to accept this invitation.",
     );
   }
   return new WorkspaceAccessError("invalid", "This invitation is invalid or has expired.");

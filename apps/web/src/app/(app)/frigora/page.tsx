@@ -51,8 +51,10 @@ export default async function FrigoraPwaStartPage() {
     >
       {ventures.length === 0 ? (
         <EmptyCopy title="No Frigora company for this sign-in">
-          This account is not a member of a Frigora company. Ask your organisation to grant
-          access. This page does not start a new company.
+          This account is not a member of a Frigora company. If you were invited, open the
+          invitation link from your email while signed in with this account, then accept the
+          invitation. Ask your organisation to send a new invitation if you no longer have the
+          link. This page does not start a new company.
         </EmptyCopy>
       ) : (
         <form action={openAuthorisedFrigoraVenture}>

@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE, WORKSPACE_COOKIE } from "@/lib/auth/cookies";
 import { applyAuthNavigationHeaders } from "@/lib/auth/navigation-headers";
+import { safeContinuationPath } from "@/lib/auth/next-path";
 import { resolveProxyRedirectOrigin } from "@/lib/auth/proxy-redirect-origin";
 import { lookupPersistedSession } from "@/lib/auth/session-store";
 import { resolveSessionUser } from "@/lib/auth/session-token";
@@ -88,6 +89,14 @@ export async function proxy(request: NextRequest) {
 
   if (publicPaths.has(pathname)) {
     if (session) {
+      // Preserve invitation and other safe continuations. Do not send an already
+      // authenticated invitee to the empty Frigora entry and drop /invite?token=.
+      const continued = safeContinuationPath(request.nextUrl.searchParams.get("next"));
+      if (continued) {
+        return applyAuthNavigationHeaders(
+          NextResponse.redirect(new URL(continued, redirectBase(request))),
+        );
+      }
       const frigoraLogin = frigoraSignedInLoginRedirect({ host, forwardedHost, pathname });
       return applyAuthNavigationHeaders(
         NextResponse.redirect(new URL(frigoraLogin ?? "/dashboard", redirectBase(request))),

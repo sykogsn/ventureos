@@ -215,7 +215,15 @@ export function LoginScreen({
               onChange={setRemember}
               disabled={pending}
             />
-            <TextLink href="/forgot-password">Forgot password?</TextLink>
+            <TextLink
+              href={
+                next
+                  ? `/forgot-password?next=${encodeURIComponent(next)}`
+                  : "/forgot-password"
+              }
+            >
+              Forgot password?
+            </TextLink>
           </AuthToolbarRow>
           <QuietButton type="submit" disabled={pending}>
             {pending ? "Signing in…" : "Sign in"}
@@ -371,7 +379,11 @@ export function SignupScreen({
   );
 }
 
-export function ForgotPasswordScreen() {
+function loginHrefWithContinuation(next = "") {
+  return next ? `/login?next=${encodeURIComponent(next)}` : "/login";
+}
+
+export function ForgotPasswordScreen({ next = "" }: { next?: string }) {
   const [state, formAction, pending] = useActionState(forgotPasswordAction, {});
 
   return (
@@ -382,6 +394,7 @@ export function ForgotPasswordScreen() {
         description="Enter the email on your desk. If an account exists, we will send a reset link."
       />
       <AuthNativeForm action={formAction}>
+        {next ? <input type="hidden" name="next" value={next} /> : null}
         <AuthField
           id="reset-email"
           name="email"
@@ -397,12 +410,12 @@ export function ForgotPasswordScreen() {
           {pending ? "Sending…" : "Send reset instructions"}
         </QuietButton>
       </AuthNativeForm>
-      <TextLink href="/login">Back to sign in</TextLink>
+      <TextLink href={loginHrefWithContinuation(next)}>Back to sign in</TextLink>
     </AuthFamilySection>
   );
 }
 
-export function ForgotPasswordSentScreen() {
+export function ForgotPasswordSentScreen({ next = "" }: { next?: string }) {
   return (
     <AuthFamilySection labelledBy="reset-title">
       <AuthPanelHeading
@@ -415,12 +428,18 @@ export function ForgotPasswordSentScreen() {
         title="If that address is recognised, instructions are on the way"
         description="Follow the link in the email to set a new password. The link is single use and expires."
       />
-      <QuietLink href="/login">Back to sign in</QuietLink>
+      <QuietLink href={loginHrefWithContinuation(next)}>Back to sign in</QuietLink>
     </AuthFamilySection>
   );
 }
 
-export function ResetPasswordScreen({ token }: { token: string }) {
+export function ResetPasswordScreen({
+  token,
+  next = "",
+}: {
+  token: string;
+  next?: string;
+}) {
   const [state, formAction, pending] = useActionState(resetPasswordAction, {});
 
   return (
@@ -432,6 +451,7 @@ export function ResetPasswordScreen({ token }: { token: string }) {
       />
       <AuthNativeForm action={formAction}>
         <input type="hidden" name="token" value={token} />
+        {next ? <input type="hidden" name="next" value={next} /> : null}
         <AuthFieldGroup>
           <AuthField
             id="new-password"
@@ -459,7 +479,7 @@ export function ResetPasswordScreen({ token }: { token: string }) {
           {pending ? "Saving…" : "Set password and continue"}
         </QuietButton>
       </AuthNativeForm>
-      <TextLink href="/login">Back to sign in</TextLink>
+      <TextLink href={loginHrefWithContinuation(next)}>Back to sign in</TextLink>
     </AuthFamilySection>
   );
 }
